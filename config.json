@@ -1,0 +1,11 @@
+{
+  "location_mode": "automatic",
+  "manual_location": null,
+  "refresh_minutes": 15,
+  "units": "metric",
+  "theme": "night",
+  "fullscreen": null,
+  "fps": 15,
+  "night_dim": 0.25,
+  "backlight_path": null
+}
