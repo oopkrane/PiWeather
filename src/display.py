@@ -3,6 +3,7 @@ from datetime import datetime
 import os
 import sys
 import queue
+import time
 import pygame
 from . import weather, location
 from .charts import temperature
@@ -27,6 +28,11 @@ class Display:
         self.online, self.message, self.modal = False, 'Connecting…', None
         self.editor, self.input, self.results = None, '', []
         self.hour_offset = 0
+        self.calibration_page = False
+        self.reset_pending = False
+        self.actual_room = 22.0
+        self.indoor_state = dict(status='Initialising', estimate=None)
+        self.indoor_due = 0
         self.backlight = Backlight(settings.get('backlight_path'))
         self.bg, self.card, self.fg, self.muted, self.accent = (10, 20, 37), (21, 37, 59), (237, 245, 255), (155, 178, 203), (68, 205, 230)
 
@@ -95,10 +101,18 @@ class Display:
         d = self.data
         c, daily = d['current'], d['daily']
         self.box((18, 86, 444, 190))
-        self.text(self.value(c.get('temperature_2m'), 'temp')+'°', 34, 99, 92)
-        self.icon(c.get('weather_code'), 265, 105)
-        self.text(weather.condition(c.get('weather_code')), 34, 198, 32)
-        self.text('Feels like '+self.value(c.get('apparent_temperature'),'temp')+self.unit('temp'),34,239,22,self.muted)
+        self.text(self.value(c.get('temperature_2m'), 'temp')+'\u00b0', 34, 96, 72)
+        self.icon(c.get('weather_code'), 218, 103)
+        today = next((r for r in daily if r.get('time') == weather.local_now(d['timezone']).date().isoformat()), {})
+        self.text('Min '+self.value(today.get('temperature_2m_min'),'temp')+'\u00b0  Max '+self.value(today.get('temperature_2m_max'),'temp')+'\u00b0',34,164,22,self.muted)
+        self.text(weather.condition(c.get('weather_code')),34,195,28,width=280)
+        self.text('Feels like '+self.value(c.get('apparent_temperature'),'temp')+self.unit('temp'),34,239,20,self.muted)
+        self.text('Indoor',326,103,22,self.muted)
+        self.text('Temperature',326,125,20,self.muted)
+        indoor = self.indoor_state
+        label = f"{indoor['estimate']:.1f}\u00b0C" if indoor['estimate'] is not None else indoor['status']
+        self.text(label,326,156,28 if indoor['estimate'] is not None else 20,width=125)
+        self.text('Estimated',326,191,18,self.muted)
         hours = self.hours()
         uv = hours[0].get('uv_index') if hours else None
         metrics = [('Wind',self.value(c.get('wind_speed_10m'),'wind')+' '+self.unit('wind')+' '+weather.compass(c.get('wind_direction_10m'))),
@@ -182,6 +196,8 @@ class Display:
         self.save()
 
     def settings_page(self):
+        if self.calibration_page:
+            self.indoor_calibration(); return
         s=self.settings
         self.button((20,88,240,48),'Location: '+s['location_mode'],lambda:self.cycle('location_mode',['automatic','manual']) if s.get('manual_location') else self.set_auto())
         self.button((278,88,242,48),'Detect location now',self.detect)
@@ -194,7 +210,63 @@ class Display:
         self.button((408,268,372,48),'Night dim: '+str(round(s['night_dim']*100))+'%',lambda:self.cycle('night_dim',[0,.25,.5,.75]))
         self.button((20,328,370,48),'Refresh weather now',lambda:self.service.send('refresh'))
         self.button((408,328,372,48),'Restart application',lambda:setattr(self,'restart',True))
-        self.text(self.message,24,390,18,self.muted,width=750)
+        self.button((20,382,760,40),'Indoor Temperature Calibration',lambda:setattr(self,'calibration_page',True))
+
+    def update_indoor(self):
+        self.indoor_state = self.service.indoor.snapshot()
+        self.indoor_due = time.monotonic()+30
+
+    def calibrate_indoor(self):
+        try:
+            self.message = self.service.indoor.calibrate(self.actual_room)
+            self.update_indoor()
+        except (ValueError, OSError) as error:
+            self.message = str(error)
+
+    def reset_indoor(self):
+        if not self.reset_pending:
+            self.reset_pending = True
+            return
+        try:
+            self.service.indoor.reset()
+            self.update_indoor()
+            self.message = 'Calibration reset'
+            self.reset_pending = False
+        except OSError:
+            self.message = 'Could not save calibration reset'
+
+    def indoor_calibration(self):
+        state = self.indoor_state
+        self.text('Indoor Temperature Calibration',22,86,28)
+        def number(key, suffix='', digits=1):
+            value = state.get(key)
+            return 'Unavailable' if value is None else f'{value:.{digits}f}'+suffix
+        lines = [('CPU temperature',number('cpu','\u00b0C')), ('Average CPU utilisation',number('usage','%')),
+                 ('Estimated room temperature',number('estimate','\u00b0C') if state.get('estimate') is not None else state['status']),
+                 ('Fan / CPU frequency',number('fan',' RPM',0)+' / '+number('frequency',' MHz',0)),
+                 ('Calibration adjustment',number('adjustment','\u00b0C'))]
+        for i,(label,value) in enumerate(lines):
+            self.text(label,22,125+i*29,22,self.muted)
+            self.text(value,300,125+i*29,22,width=475)
+        stamp = state.get('last_calibration')
+        try: stamp = datetime.fromisoformat(stamp).astimezone().strftime('%d %b %Y %H:%M') if stamp else 'Never'
+        except (TypeError,ValueError): stamp = 'Unknown'
+        self.text('Last calibration: '+stamp,22,272,18,self.muted)
+        self.text('Actual Room Temperature (\u00b0C)',22,304,22)
+        self.button((350,295,65,46),'-',lambda:self.adjust_actual(-.1))
+        self.text(f'{self.actual_room:.1f}',436,308,28)
+        self.button((535,295,65,46),'+',lambda:self.adjust_actual(.1))
+        self.text('Calibrate after 15 minutes under stable conditions.',22,348,18,self.muted)
+        self.text(self.message,22,369,18,self.accent,width=755)
+        self.button((20,392,170,44),'Back',self.close_calibration)
+        self.button((205,392,300,44),'Confirm reset' if self.reset_pending else 'Reset Calibration',self.reset_indoor)
+        self.button((520,392,260,44),'Calibrate',self.calibrate_indoor)
+
+    def adjust_actual(self, amount):
+        self.actual_room = round(max(-20,min(60,self.actual_room+amount)),1)
+
+    def close_calibration(self):
+        self.calibration_page = self.reset_pending = False
 
     def set_auto(self):
         self.settings['location_mode']='automatic'; self.save()
@@ -247,6 +319,8 @@ class Display:
     def backspace(self): self.input=self.input[:-1]
 
     def render(self):
+        if time.monotonic() >= self.indoor_due:
+            self.update_indoor()
         is_night=self.settings['theme']=='night' or (self.settings['theme']=='auto' and self.data and not self.data['current'].get('is_day',1))
         day=self.settings['theme']=='day' or (self.settings['theme']=='auto' and self.data and self.data['current'].get('is_day',1))
         self.bg,self.card,self.fg,self.muted=((225,235,245),(247,250,255),(19,37,58),(63,86,111)) if day else ((10,20,37),(21,37,59),(237,245,255),(155,178,203))
@@ -273,7 +347,8 @@ class Display:
             try: updated=datetime.fromisoformat(d['fetched_at']).astimezone(weather.zone(d['timezone'])).strftime('%d %b %H:%M')
             except (ValueError,KeyError): updated='unknown'
         stale=d and weather.outdated(d,self.settings['refresh_minutes'])
-        self.text(status+' · Updated '+updated+(' · OUTDATED' if stale else ''),20,418,16,self.muted,width=760)
+        if not (self.nav.page == 3 and self.calibration_page):
+            self.text(status+' · Updated '+updated+(' · OUTDATED' if stale else ''),20,418,16,self.muted,width=760)
         for i,label in enumerate(['Dashboard','Hourly','7 days','Settings']):
             self.button((8+i*198,440,190,40),label,lambda p=i:setattr(self.nav,'page',p), (36,86,111) if self.nav.page==i else None)
         if self.modal:

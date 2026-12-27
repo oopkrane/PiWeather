@@ -110,3 +110,29 @@ Tests cover detection, saved/manual fallback, coordinate validation, IP minimiza
 ## Project map
 
 `main.py` handles launch/logging; `src/location.py` geolocation/search; `src/weather.py` forecast parsing/conversions/demo; `src/cache.py` persistence; `src/settings.py` configuration; `src/service.py` network scheduling; `src/display.py` screens/keyboard; `src/charts.py` plotting; `src/navigation.py` gestures; `src/backlight.py` optional hardware brightness. `scripts/` contains Pi installation and startup setup. `assets/` documents the bundled font and procedural icon choices.
+
+### Estimated indoor temperature
+
+The main dashboard card shows today's minimum/maximum (in the selected weather
+units) and Indoor Temperature (always Celsius, one decimal, marked Estimated).
+The indoor reading refreshes every 30 seconds. A separate lightweight worker
+samples the Pi CPU thermal sensor, CPU usage, clock and available fan RPM every
+10 seconds, averaging up to five minutes. It needs at least one minute of data;
+missing Pi sensors show Unavailable, including on desktop computers.
+
+Open Settings > Indoor Temperature Calibration. Use the large +/- controls to
+enter a thermometer reading, then Calibrate. Let the installed Pi stabilise for
+at least 15 minutes first. Calibration compares smoothed 30-second averages across the five-minute window.
+Brief CPU spikes are tolerated; temperature swings above 3 C or load swings above
+20 percentage points prevent calibration, with the measured swings shown.
+Reset Calibration requires a second tap to confirm. Calibration updates the
+reading immediately and survives restarts in the data directory's indoor.json.
+That file also contains configurable base_offset (17.0), load_coefficient (0.22)
+and calibration_adjustment (0.0), plus up to 100 calibration readings. Stop the
+application before manually editing coefficients. With at least five stable
+readings spanning 20 percentage points of load, a bounded linear fit can update
+the coefficients; poor fits retain the previous model. No CPU load is generated.
+
+This is an enclosure-dependent estimate, not a replacement for an ambient sensor.
+Recalibrate after changing the enclosure, cooling or ventilation. Update installed
+dependencies with `.venv/bin/python -m pip install -r requirements.txt` on the Pi.

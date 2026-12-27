@@ -94,6 +94,7 @@ def test_all_screens_and_controls(tmp_path):
     import pygame
     from src.display import Display
     service=Mock();service.results=queue.Queue()
+    service.indoor.snapshot.return_value=dict(status='Unavailable', estimate=None)
     store=Store(tmp_path)
     ui=Display(dict(settings.DEFAULTS,fullscreen=False),store,service,True)
     artifacts=tmp_path/'screens';artifacts.mkdir()
@@ -125,6 +126,7 @@ def test_cached_display(tmp_path):
     import pygame
     store=Store(tmp_path);store.write('forecast',weather.demo())
     service=Mock();service.results=queue.Queue()
+    service.indoor.snapshot.return_value=dict(status='Unavailable', estimate=None)
     ui=Display(dict(settings.DEFAULTS,fullscreen=False),store,service)
     assert ui.data is not None and not ui.online
     ui.render();pygame.quit()

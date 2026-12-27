@@ -5,11 +5,13 @@ import threading
 import time
 import requests
 from . import location, weather
+from .indoor import IndoorTemperature
 
 
 class Service:
     def __init__(self, settings, store, demo=False):
         self.store, self.demo = store, demo
+        self.indoor = IndoorTemperature(store)
         self.commands = queue.Queue(maxsize=12)
         self.results = queue.Queue(maxsize=20)
         self.stop = threading.Event()
@@ -88,4 +90,5 @@ class Service:
 
     def close(self):
         self.stop.set()
+        self.indoor.close()
         self.thread.join(timeout=1)

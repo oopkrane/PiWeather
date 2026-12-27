@@ -1,0 +1,1 @@
+{"location_mode": "manual", "manual_location": {"latitude": -33.88, "longitude": 18.7, "city": "Manual coordinates", "region": "", "country": "", "timezone": "UTC", "source": "manual"}, "refresh_minutes": 15, "units": "metric", "theme": "auto", "fullscreen": false, "fps": 15, "night_dim": 0.25, "backlight_path": null}

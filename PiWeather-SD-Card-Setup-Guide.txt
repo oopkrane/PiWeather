@@ -1,0 +1,144 @@
+PiWeather - Raspberry Pi SD Card Setup Guide
+==========================================
+
+Install Raspberry Pi OS onto the SD card first, then copy PiWeather
+onto the Pi over Wi-Fi. This project includes installation and
+automatic startup scripts.
+
+1. PREPARE THE SD CARD
+
+On your Windows PC:
+
+1) Download and install Raspberry Pi Imager:
+   https://www.raspberrypi.com/software/
+2) Insert the microSD card and select your Raspberry Pi model.
+3) Choose Raspberry Pi OS with Desktop. PiWeather needs a graphical
+   desktop; do not choose Raspberry Pi OS Lite.
+4) Select your SD card. WARNING: Writing the image erases the card.
+5) In the customisation settings, configure:
+   - Hostname: piweather
+   - Your username and password
+   - Wi-Fi network and password
+   - SSH enabled
+   - Timezone: Africa/Johannesburg
+6) Write the image, safely eject the card, and insert it into the Pi.
+
+If your card already has a working Raspberry Pi OS desktop, skip
+flashing it. Ensure Wi-Fi and SSH are enabled instead.
+
+Official Imager instructions:
+https://www.raspberrypi.com/documentation/computers/imager.html
+
+2. BOOT THE PI
+
+Connect the display, touch connection and a suitable power supply.
+Allow the Pi to boot and join the same network as your Windows PC.
+
+For the intended weather display, set the desktop resolution to
+800 x 480, landscape, at 100% scaling. Check that touch works on the
+desktop before starting PiWeather. Follow your exact display model's
+wiring instructions.
+
+3. COPY THIS PROJECT FROM WINDOWS
+
+Open PowerShell on your Windows PC. Replace YOURUSER in every command
+with the username you configured in Raspberry Pi Imager.
+
+Run:
+
+cd C:\LATRO\Software\PiWeather
+
+ssh YOURUSER@piweather.local "mkdir -p ~/PiWeather"
+
+scp -r main.py config.json requirements.txt README.md src assets scripts YOURUSER@piweather.local:~/PiWeather/
+
+Enter the Pi password when prompted. On the first SSH connection,
+verify the device you are connecting to before accepting its host key.
+
+If piweather.local cannot be found, replace it with the Pi's IP address.
+You can find that address in your router's device list or by running
+hostname -I in a terminal on the Pi.
+
+Do not copy the Windows .venv folder. The installer creates a Linux
+Python environment on the Pi.
+
+4. INSTALL THE DEPENDENCIES
+
+Connect from Windows PowerShell:
+
+ssh YOURUSER@piweather.local
+
+Then run these commands in the Pi's SSH session:
+
+cd ~/PiWeather
+python3 --version
+bash scripts/install-pi.sh
+
+Python must be version 3.11 or newer. Installation needs internet
+access. Enter your Pi password if sudo requests it. Installation may
+take some time, particularly on a Pi Zero 2 W if dependencies need
+to compile from source.
+
+5. TEST ON THE PI'S DISPLAY
+
+Open a terminal ON THE PI DESKTOP and run:
+
+cd ~/PiWeather
+.venv/bin/python main.py --demo
+
+Demo mode works without weather access. Press Escape to close it.
+Then test live weather:
+
+.venv/bin/python main.py
+
+Run the application as your normal user, without sudo. An ordinary
+SSH session does not provide the graphical desktop the application
+needs. Linux defaults to fullscreen; add --windowed if needed.
+
+6. ENABLE AUTOMATIC STARTUP
+
+After closing the test application, run in the Pi desktop terminal:
+
+cd ~/PiWeather
+bash scripts/setup-autostart.sh
+sudo raspi-config
+
+In raspi-config, enable Desktop Autologin so the graphical desktop
+starts automatically after a reboot or power interruption.
+
+Then reboot:
+
+sudo reboot
+
+PiWeather should open automatically after the desktop starts.
+
+If configuring autostart over SSH, specify the installed desktop
+environment explicitly. For a labwc desktop, use:
+
+bash ~/PiWeather/scripts/setup-autostart.sh labwc
+
+The script also supports wayfire and xdg. Use the option matching your
+desktop. Avoid configuring multiple autostart methods simultaneously.
+
+7. SET YOUR LOCATION
+
+Use PiWeather's Settings screen to search for and select your city,
+or enter coordinates. Automatic IP-based location can be approximate.
+No weather API key is required. Live weather needs internet access.
+
+TROUBLESHOOTING
+
+- Cannot connect: check that the Pi and PC share the same network,
+  SSH is enabled, and the hostname or IP address is correct.
+- No weather: check Wi-Fi, system date/time and internet access.
+  The application log is ~/PiWeather/data/weather.log.
+- No display: confirm the Pi desktop and display resolution work
+  before starting PiWeather.
+- No touch: check the display model's USB/GPIO wiring and calibration.
+- No automatic startup: confirm Desktop Autologin and the correct
+  desktop autostart method. To inspect launch errors, run this from
+  a terminal on the Pi desktop:
+
+  bash ~/PiWeather/scripts/run-pi.sh
+
+Additional project documentation: README.md in the PiWeather folder.
